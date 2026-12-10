@@ -649,7 +649,7 @@ function paintAsk(card) {
   const answeredCount = card.answers.filter(isAnswered).length;
   const form = frag(html`
     <form class="qcard" data-state="${open ? (answeredCount ? "partial" : "open") : "submitted"}" data-screen="${open && it.onScreen ? "live" : !open && it.via === "screen" ? "done" : ""}">
-      <div class="qcard-head"><span>${head}</span>${open ? `<span class="progress">${answeredCount} of ${ask.questions.length} answered</span>`
+      <div class="qcard-head"><span>${head}</span>${open ? `${ask.minutes ? `<span class="timer" data-set></span>` : ""}<span class="progress">${answeredCount} of ${ask.questions.length} answered</span>`
         : it.status === "skipped" ? `<span class="progress">${it.moved ? "moved on" : "skipped"}</span>` : graded.length ? `<span class="score">${right}/${graded.length} right</span>` : `<span class="progress">answered</span>`}</div>
       <div class="qcard-body">
         ${ask.intro ? `<div class="qcard-intro">${md(ask.intro)}</div>` : ""}
@@ -661,6 +661,7 @@ function paintAsk(card) {
         : graded.length ? `<span class="summary"><span class="frac">${right}/${graded.length}</span>${right === graded.length ? " · all right" : ""}</span>` : `<span class="summary">${it.status === "skipped" ? (it.moved ? "The lesson moved past this one" : "Skipped") : "Sent to the tutor"}</span>`}</div>
     </form>`);
   const ol = $(".qs", form);
+  if (open && ask.minutes) startTimer($("[data-set]", form), card, "set", ask.minutes);   // a practice test's whole-set clock
   ask.questions.forEach((q, i) => ol.append(questionEl(card, q, i, answers[i] || {}, results[i], open)));
   if (open) {
     form.addEventListener("submit", (e) => { e.preventDefault(); submitAsk(card); });
@@ -797,8 +798,11 @@ const timers = new Map();
 function startTimer(span, card, i, minutes) {
   const key = `${card.it.id}:${i}`;
   if (!timers.has(key)) timers.set(key, Date.now());
+  let waits = 0;
   const tick = () => {
-    if (!span.isConnected) return;
+    // A card is built before it goes on the page: wait for the span to land, and stop once a repaint has replaced it.
+    if (!span.isConnected) { if (!span.dataset.ticking && waits++ < 50) setTimeout(tick, 100); return; }
+    span.dataset.ticking = "1";
     const left = Math.max(0, minutes * 60 - (Date.now() - timers.get(key)) / 1000);
     span.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} left`;
     span.classList.toggle("is-low", left < 60);

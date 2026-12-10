@@ -179,3 +179,17 @@ test("a note sheet fits its page budget; problems come back", { skip: !findChrom
   assert.equal(r3.fits, false);
   assert.match(describe(r3), /DOESN'T FIT/);
 });
+
+test("near the exam, the practice test defaults to the real exam's size, time and rules", () => {
+  const t = { why: "exam", deadline: "2026-12-16", plan: [{ id: "1", title: "CMOS", status: "done" }, { id: "2", title: "FSMs", status: "todo" }],
+    allowance: { kind: "sheet", text: "One 8.5x11 note sheet, front and back. No calculator, phone or computer. ~30 multiple choice on a bubble sheet, Wed Dec 16 2:00-3:50 PM." } };
+  assert.deepEqual(A.examShape(t), { count: 30, minutes: 110, mc: true, calculator: false });
+  const now = Date.parse("2026-12-14T12:00:00");
+  const v = Object.fromEntries(A.ACTIONS.practice.fields(t, A.situation(t, { now })).map((f) => [f.key, f.value]));
+  assert.equal(v.count, 30); assert.equal(v.minutes, 110); assert.deepEqual(v.steps, ["1", "2"]);
+  const b = A.brief("practice", t, A.normalizeSettings("practice", t, v), { dir: "/d" });
+  assert.match(b, /no calculator allowed/); assert.match(b, /`minutes: 110`/); assert.match(b, /all multiple choice/);
+  // no exam shape on record: the short set as before
+  const plain = Object.fromEntries(A.ACTIONS.practice.fields({ ...t, allowance: null }, A.situation({ ...t, allowance: null }, { now })).map((f) => [f.key, f.value]));
+  assert.equal(plain.count, 6);
+});
