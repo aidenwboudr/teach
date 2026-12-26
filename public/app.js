@@ -20,12 +20,17 @@ function frag(markup) { const t = document.createElement("template"); t.innerHTM
 async function api(path, body, method) {
   const opts = { headers: { "X-Teach": "1" } };
   if (body !== undefined) { opts.method = method || "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
-  const r = await fetch(path, opts);
+  let r;
+  try { r = await fetch(path, opts); } catch {   // no answer at all: the network, not the server
+    const e = new Error("no connection"); e.offline = true; throw e;
+  }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `${r.status}`);
   return j;
 }
 const fileURL = (p) => `/api/file?path=${encodeURIComponent(p)}`;
+// the connection to Teach (see "the connection" below): declared up here, toast() reads it from the start
+const net = { down: false, timer: null }, NET_OFF = "Offline · reconnecting";
 
 // ---------- time and dates ----------
 
@@ -176,6 +181,8 @@ function listen(topic, handler) {
 // A second, quiet stream keeps the due badge and home fresh whatever page is open.
 // (it carries this page's id: the server frees the microphone when the page that listens goes away)
 const homeSource = new EventSource(`/api/events?client=${encodeURIComponent(VOICE.id)}`);
+homeSource.onerror = netDown;
+homeSource.onopen = netUp;
 homeSource.onmessage = (m) => {
   const ev = JSON.parse(m.data);
   if (ev.t === "voice" || ev.t === "speaking") voiceEvent(ev);
@@ -486,15 +493,37 @@ async function menuAction(what) {
 }
 
 // One small state toast at a time, bottom centre: a new one replaces the text in place. role = the dot's colour.
-function toast(text, role = "blue") {
+// ms: how long it stays (0: until the next toast replaces it, e.g. "Offline" until "Back online")
+function toast(text, role = "blue", ms = 2600) {
+  if (net.down && /no connection/.test(text)) return;   // the Offline toast already says it
   let t = $("body > .toast");
   if (!t) { t = el("div", "toast"); t.setAttribute("role", "status"); document.body.append(t); }
   t.dataset.role = role;
   t.innerHTML = `<i></i><span>${esc(text)}</span>`;
   t.classList.add("is-on");
   clearTimeout(t.timer);
-  t.timer = setTimeout(() => t.classList.remove("is-on"), 2600);
+  // while offline, a passing toast gives way to the Offline one again rather than leaving nothing
+  if (ms) t.timer = setTimeout(() => net.down ? toast(NET_OFF, "gold", 0) : t.classList.remove("is-on"), ms);
 }
+
+// ---------- the connection ----------
+// The live stream is the page's line to Teach. When it drops for a few seconds (Wi-Fi gone, the phone asleep in a
+// pocket, the server restarting) a toast says so and stays; when it's back, "Back online", and the page catches up
+// (the topic stream sends the board again on connect; home refreshes).
+function netDown() {
+  if (net.down || net.timer) return;
+  net.timer = setTimeout(() => { net.timer = null; net.down = true; toast(NET_OFF, "gold", 0); }, navigator.onLine ? 4000 : 600);
+}
+function netUp() {
+  clearTimeout(net.timer); net.timer = null;
+  if (!net.down) return;
+  net.down = false;
+  toast("Back online", "green");
+  if (typeof B !== "undefined" && /no connection/.test(B.error || "")) boardError(null);
+  refreshHome();
+}
+addEventListener("offline", netDown);
+addEventListener("online", () => { if (homeSource.readyState === EventSource.OPEN) netUp(); });
 
 function settingsDialog() {
   const t = T.data.topic, tutor = T.data.tutor || { models: true, effort: true };
@@ -931,12 +960,19 @@ function wireComposer(stream) {
     const text = ta.value.trim();
     if (!text && !pending.images.length && !pending.files.length) return;
     const body = { text, images: pending.images.slice(), files: pending.files.filter((f) => f.path).map((f) => f.path) };
+    const sentFiles = pending.files.filter((f) => f.path);
     typed = 0;
     voiceHush();
     boardEcho(text + (body.files.length ? `\n\nAttached: ${pending.files.map((f) => f.name).join(", ")}` : ""), body.images.length);
     ta.value = ""; grow();
     pending.images = []; pending.files = []; paint();
-    try { await api(`/api/topics/${T.slug}/message`, body); } catch (err) { boardError(`Couldn't send: ${err.message}`); }
+    try { await api(`/api/topics/${T.slug}/message`, body); } catch (err) {
+      // not lost: what they wrote goes back in the box (unless they've started something new), ready to send again
+      if (!ta.value.trim() && !pending.images.length && !pending.files.length) {
+        ta.value = text; grow(); pending.images = body.images; pending.files = sentFiles; paint();
+      }
+      boardError(err.offline ? "Not sent: no connection · it's back in the box" : `Couldn't send: ${err.message}`);
+    }
   });
   $(".stop", form).addEventListener("click", () => { voiceHush(); api(`/api/topics/${T.slug}/stop`, {}); });
   $(".screen-chip", stream).addEventListener("click", async (e) => {

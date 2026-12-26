@@ -568,6 +568,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--blue); }
 .math sub, .math sup { font-size: .72em; line-height: 0; }
 .math-display { display: block; margin: 1.1em 0; padding: 8px 0; text-align: center; font-size: 1.15em; overflow-x: auto; }
 .math-display .eqno { float: right; font-size: .85em; color: var(--ink-3); }
+/* An equation (or a row of chips) wider than its box scrolls sideways inside it; its edges fade where there's more, so
+   a phone shows "more this way" instead of a cut-off line. The fade follows the scroll (a scroll timeline only runs
+   while the box can scroll, so one that fits has no fade); browsers without scroll timelines just scroll. */
+@property --fade-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes edge-fade { 0% { --fade-l: 0px; --fade-r: 28px; } 6%, 94% { --fade-l: 28px; --fade-r: 28px; } 100% { --fade-l: 28px; --fade-r: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .katex-display, .lesson.ws .quick {
+    animation: edge-fade linear both; animation-timeline: scroll(self inline);
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+  }
+}
 .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; font-size: .85em; line-height: 1.1; margin: 0 .15em; }
 .frac > span:first-child { border-bottom: 1px solid currentColor; padding: 0 .2em; }
 .frac > span:last-child { padding: 0 .2em .2em; }
