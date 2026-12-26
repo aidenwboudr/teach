@@ -299,5 +299,27 @@
       document.querySelectorAll("input[type=range]").forEach((r) => r.dispatchEvent(new Event("input", { bubbles: true })));
     });
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();
+    // A page laid out wider than its frame (a grid of fixed-size squares, a wide canvas or table) shrinks to fit it,
+    // instead of losing its right side on a phone. Down to half size; past that it scrolls sideways.
+    let fitting = 0;
+    const fit = () => {
+      fitting = 0;
+      const b = document.body, root = document.documentElement;
+      if (!b) return;
+      b.style.zoom = "";
+      const need = root.scrollWidth, have = root.clientWidth;
+      const z = need > have + 1 ? Math.max(0.5, Math.floor((have / need) * 1000) / 1000) : 1;
+      if (z < 1) b.style.zoom = String(z);
+      root.style.overflowX = need * z > have + 1 ? "auto" : "";
+    };
+    // (at most every 200 ms: a figure that redraws a readout every frame doesn't pay a layout for it each frame)
+    const refit = () => { if (!fitting) fitting = setTimeout(fit, document.readyState === "complete" ? 200 : 0); };
+    addEventListener("resize", refit);
+    addEventListener("load", refit);
+    addEventListener("tf-fonts", refit);
+    // what the page draws later (a button that adds a row, a redraw) can widen it; its own zoom doesn't count
+    new MutationObserver((rs) => { if (rs.some((r) => !((r.target === document.body || r.target === document.documentElement) && r.attributeName === "style"))) refit(); })
+      .observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "width", "hidden"] });
+    refit();
   }
 })();

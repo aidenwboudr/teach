@@ -649,7 +649,7 @@ const sessionsOf = (t) => t.sessions.map((s, i) => ({ ...s, path: sessionPath(s)
 
 function topicHistory(t) {
   const rt = store.getRuntime(t.slug);
-  return history(sessionsOf(t), { answers: rt.answers || {}, plan: t.plan, predictions: rt.predictions || {}, dropped: rt.dropped || {} });
+  return history(sessionsOf(t), { answers: rt.answers || {}, plan: t.plan, predictions: rt.predictions || {}, dropped: rt.dropped || {}, slug: t.slug });
 }
 
 function lastActive(t) {
